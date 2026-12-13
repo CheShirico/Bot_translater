@@ -7,14 +7,18 @@ const from = { id: 1, is_bot: false, first_name: "User" };
 type Call = { method: string; payload: Record<string, any> };
 
 /** Прогоняет одно обновление через бота, не обращаясь к Telegram и Workers AI. */
-async function handle(update: Record<string, unknown>, run = fakeRun()) {
+async function handle(
+  update: Record<string, unknown>,
+  run = fakeRun(),
+  results: Record<string, unknown> = {},
+) {
   const bot = createBot("123:test", { run } as unknown as Ai);
   bot.botInfo = { id: 123, is_bot: true, first_name: "Test", username: "test_bot" } as typeof bot.botInfo;
 
   const calls: Call[] = [];
   bot.api.config.use(async (_prev, method, payload) => {
     calls.push({ method, payload: payload as Call["payload"] });
-    return { ok: true, result: method === "sendMessage" ? { message_id: 100 + calls.length } : true } as never;
+    return { ok: true, result: results[method] ?? (method === "sendMessage" ? { message_id: 100 + calls.length } : true) } as never;
   });
 
   await bot.handleUpdate({ update_id: 1, ...update } as Parameters<typeof bot.handleUpdate>[0]);
@@ -55,12 +59,125 @@ function fakeRun({ restored = "NO", content }: { restored?: string; content?: st
 const buttons = (call: Call) =>
   call.payload.reply_markup.inline_keyboard.flat().map((b: any) => b.callback_data);
 
+/** Подменяет Workers AI для картинок: переводит в "a house" и отдаёт «JPEG». */
+function fakeImageRun() {
+  return vi.fn(async (model: string, _input: unknown) =>
+    model.includes("flux")
+      ? { image: btoa("jpeg") }
+      : { choices: [{ message: { content: "a house" } }] },
+  );
+}
+
+describe("голосовое сообщение", () => {
+  const voice = (duration: number) => ({ voice: { file_id: "f", file_unique_id: "u", duration } });
+
+  /** Отвечает вместо Telegram и на getFile, и на скачивание самого файла. */
+  async function sendVoice(run: ReturnType<typeof vi.fn>, duration = 5) {
+    const download = vi.fn().mockResolvedValue(new Response("ogg"));
+    vi.stubGlobal("fetch", download);
+    try {
+      const calls = await handle(
+        { message: { message_id: 1, date: 0, chat, from, ...voice(duration) } },
+        run as never,
+        { getFile: { file_id: "f", file_unique_id: "u", file_path: "voice/1.oga" } },
+      );
+      return { calls, download };
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }
+
+  const heard = (text: string, language: string) => ({ text, transcription_info: { language } });
+
+  it("расшифровывает и вешает кнопки на расшифровку", async () => {
+    const run = vi.fn().mockResolvedValue(heard(" Сәлем ", "kk"));
+    const { calls, download } = await sendVoice(run);
+
+    expect(download).toHaveBeenCalledWith("https://api.telegram.org/file/bot123:test/voice/1.oga");
+    expect(run.mock.calls[0]![1]).toMatchObject({ audio: btoa("ogg"), task: "transcribe" });
+    expect(run).toHaveBeenCalledTimes(1);
+
+    const [, , text, choose] = calls;
+    expect(text!.payload.text).toBe("🎤 Сәлем");
+    expect(buttons(choose!)).toEqual(["to:en", "to:kk", "to:ru", "image"]);
+  });
+
+  it("повторяет распознавание как казахское, если услышан другой язык", async () => {
+    const run = vi
+      .fn()
+      .mockResolvedValueOnce(heard("selem", "tr"))
+      .mockResolvedValueOnce(heard("сәлем", "kk"));
+    const { calls } = await sendVoice(run);
+
+    expect(run.mock.calls[1]![1]).toMatchObject({ language: "kk" });
+    expect(calls[2]!.payload.text).toBe("🎤 сәлем");
+  });
+
+  it("не принимает слишком длинные записи", async () => {
+    const run = vi.fn();
+    const { calls } = await sendVoice(run, 61);
+
+    expect(calls[0]!.payload.text).toContain("Слишком длинная");
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("сообщает, если речь не разобрана", async () => {
+    const { calls } = await sendVoice(vi.fn().mockResolvedValue(heard("", "ru")));
+    expect(calls.at(-1)!.payload.text).toContain("Не разобрал");
+  });
+
+  it("на голосовую просьбу нарисовать присылает расшифровку и картинку", async () => {
+    const run = vi.fn(async (model: string) => {
+      if (model.includes("whisper")) return heard("Нарисуй кота", "ru");
+      if (model.includes("flux")) return { image: btoa("jpeg") };
+      return { choices: [{ message: { content: "a cat" } }] };
+    });
+    const { calls } = await sendVoice(run as never);
+
+    expect(calls.map((c) => c.method).slice(2)).toEqual(["sendMessage", "sendChatAction", "sendPhoto"]);
+  });
+
+  it("переводит расшифровку без пометки", async () => {
+    const calls = await press("to:ru", "🎤 сәлем", "Перевести или нарисовать?");
+    expect(calls[1]!.payload.text).toBe("🇷🇺 сәлем → Russian");
+  });
+});
+
+describe("картинка", () => {
+  it("по кнопке составляет описание, рисует и отвечает фото", async () => {
+    const run = fakeImageRun();
+    const calls = await press("image", "Дом", "Перевести или нарисовать?", run as never);
+
+    expect(calls.map((c) => c.method)).toEqual(["answerCallbackQuery", "sendChatAction", "sendPhoto"]);
+    expect(run.mock.calls[0]![1]).toMatchObject({ messages: [{}, { content: "Дом" }] });
+    expect(run.mock.calls[1]![1]).toMatchObject({ prompt: "a house" });
+    expect(calls[2]!.payload.reply_parameters).toEqual({ message_id: 1 });
+  });
+
+  it("на «нарисуй…» рисует сразу, без кнопок и проверки букв", async () => {
+    const run = fakeImageRun();
+    const calls = await send({ text: "Нарисуй дом у реки" }, run as never);
+
+    expect(calls.map((c) => c.method)).toEqual(["sendChatAction", "sendPhoto"]);
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(run.mock.calls[0]![1]).toMatchObject({ messages: [{}, { content: "Нарисуй дом у реки" }] });
+  });
+
+  it("сообщает, если нарисовать не получилось", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const run = vi.fn().mockRejectedValue(new Error("лимит исчерпан"));
+    const calls = await send({ text: "draw a cat" }, run);
+
+    expect(calls.at(-1)!.payload.text).toContain("Не получилось нарисовать");
+  });
+});
+
 describe("бот", () => {
-  it.each(["Дом", "Hello", "Сәлем"])("на «%s» предлагает три языка", async (text) => {
+  it.each(["Дом", "Hello", "Сәлем"])("на «%s» предлагает три языка и картинку", async (text) => {
     const [reply] = await send({ text });
 
     expect(reply.payload.reply_parameters).toEqual({ message_id: 1 });
-    expect(buttons(reply)).toEqual(["to:en", "to:kk", "to:ru"]);
+    expect(buttons(reply)).toEqual(["to:en", "to:kk", "to:ru", "image"]);
   });
 
   it("исправляет казахские буквы и вешает кнопки на исправленный текст", async () => {

@@ -1,9 +1,13 @@
 import { Bot, InlineKeyboard, InputFile, type Context } from "grammy";
+import { handleBarText, MODE_BUTTONS, modeKeyboard, type BarDeps } from "./bar/chat";
+import { PHONE } from "./bar/prompt.js";
+import type { BarSettings } from "./bar/submit";
 import { generateImage } from "./image";
 import { isDrawRequest } from "./intent";
 import { restoreKazakh } from "./kazakh";
 import { detectLang, type Lang } from "./lang";
 import { transcribe } from "./speech";
+import { loadChat, updateChat, type Chat } from "./store";
 import { translate } from "./translate";
 
 // Ограничение нужно, чтобы ответ уместился в одно сообщение Telegram (4096 символов).
@@ -15,11 +19,18 @@ const MAX_VOICE_SECONDS = 60;
 const FLAGS: Record<Lang, string> = { ru: "🇷🇺", en: "🇬🇧", kk: "🇰🇿" };
 
 const HELP = [
-  "Пришлите текст на русском, английском или казахском и выберите кнопкой язык перевода.",
-  "Голосовые сообщения (до минуты) я сначала запишу текстом.",
-  "Чтобы получить картинку, начните с «нарисуй» или нажмите «🎨 Картинка».",
-  "Если написать казахские слова русскими буквами, я исправлю буквы ә ғ қ ң ө ұ ү һ і.",
+  "У меня два режима, они переключаются кнопками внизу.",
+  "🌐 Переводчик: пришлите текст на русском, английском или казахском и выберите кнопкой язык. " +
+    "Если написать казахские слова русскими буквами, я исправлю буквы ә ғ қ ң ө ұ ү һ і. " +
+    "Чтобы получить картинку, начните с «нарисуй» или нажмите «🎨 Картинка».",
+  "🍺 Бар: вопросы о меню, ценах, графике и адресе The Old Bricks Bar. Забронировать стол — /book, " +
+    "начать диалог заново — /reset.",
+  "Голосовые сообщения (до минуты) понимаю в обоих режимах.",
 ].join("\n\n");
+
+const BAR_GREETING =
+  "Это The Old Bricks Bar. Спрашивай про меню, цены, график работы и как нас найти. Чтобы забронировать стол, нажми /book.";
+const TRANSLATOR_GREETING = "Режим переводчика. Пришлите текст или голосовое сообщение.";
 
 const CHOOSE = "Перевести или нарисовать?";
 // Помечает сообщение с исправленным текстом: при нажатии кнопки переводится он.
@@ -74,17 +85,82 @@ async function draw(ctx: Context, ai: Ai, request: string, replyTo: number): Pro
   }
 }
 
-export function createBot(token: string, ai: Ai): Bot {
+/** Состояние чата; если база недоступна, бот работает как переводчик. */
+async function chatState(db: D1Database, chatId: number): Promise<Chat | null> {
+  try {
+    return await loadChat(db, chatId);
+  } catch (error) {
+    console.error("Не удалось прочитать состояние чата", error);
+    return null;
+  }
+}
+
+/** Сохраняет изменения и отвечает на команду; об ошибке базы сообщает, а не падает. */
+async function saveAndReply(
+  ctx: Context,
+  db: D1Database,
+  patch: Partial<Chat>,
+  text: string,
+): Promise<void> {
+  try {
+    await updateChat(db, ctx.chat!.id, patch);
+  } catch (error) {
+    console.error("Не удалось сохранить состояние чата", error);
+    await ctx.reply("Что-то пошло не так. Попробуйте ещё раз чуть позже.");
+    return;
+  }
+  await ctx.reply(text, { reply_markup: modeKeyboard });
+}
+
+export function createBot(
+  token: string,
+  ai: Ai,
+  db: D1Database,
+  settings: BarSettings = { adminChatIds: [] },
+): Bot {
   const bot = new Bot(token);
   const chat = bot.chatType("private");
+  const bar: BarDeps = { ai, db, settings };
 
-  chat.command(["start", "help"], (ctx) => ctx.reply(HELP));
+  // Работает и в группах: так узнают ID чата администратора для заявок.
+  bot.command("id", (ctx) => ctx.reply(`ID этого чата: ${ctx.chat.id}`));
+
+  chat.command(["start", "help"], (ctx) => saveAndReply(ctx, db, { booking: null }, HELP));
+  chat.command("reset", (ctx) =>
+    saveAndReply(ctx, db, { history: [], booking: null }, "Контекст очищен."),
+  );
+  chat.command("bar", (ctx) => saveAndReply(ctx, db, { mode: "bar" }, BAR_GREETING));
+  chat.hears(MODE_BUTTONS.bar, (ctx) => saveAndReply(ctx, db, { mode: "bar" }, BAR_GREETING));
+
+  const toTranslator = (ctx: Context) =>
+    saveAndReply(ctx, db, { mode: "translate", booking: null }, TRANSLATOR_GREETING);
+  chat.command("translate", toTranslator);
+  chat.hears(MODE_BUTTONS.translate, toTranslator);
+
+  chat.command("book", async (ctx) => {
+    const state = await chatState(db, ctx.chat.id);
+    try {
+      await updateChat(db, ctx.chat.id, { mode: "bar" });
+    } catch (error) {
+      console.error("Не удалось начать бронь", error);
+      await ctx.reply(`Сейчас не получается оформить заявку. Позвоните нам: ${PHONE}.`);
+      return;
+    }
+    if (state) await handleBarText(ctx, bar, state, "/book");
+  });
 
   chat.on("message:text", async (ctx) => {
     const text = ctx.message.text;
 
     if (text.length > MAX_INPUT_LENGTH) {
       await ctx.reply(`Слишком длинный текст. Максимум ${MAX_INPUT_LENGTH} символов.`);
+      return;
+    }
+
+    // Проверка режима идёт первой: для брони нужны и ответы из одних цифр.
+    const state = await chatState(db, ctx.chat.id);
+    if (state?.mode === "bar") {
+      await handleBarText(ctx, bar, state, text);
       return;
     }
 
@@ -144,6 +220,11 @@ export function createBot(token: string, ai: Ai): Bot {
     const sent = await ctx.reply(`${TRANSCRIBED}${text}`.slice(0, MAX_REPLY_LENGTH), {
       reply_parameters: { message_id: ctx.message.message_id },
     });
+    const state = await chatState(db, ctx.chat.id);
+    if (state?.mode === "bar") {
+      await handleBarText(ctx, bar, state, text);
+      return;
+    }
     if (isDrawRequest(text)) {
       await draw(ctx, ai, text, sent.message_id);
       return;
@@ -189,7 +270,7 @@ export function createBot(token: string, ai: Ai): Bot {
     await draw(ctx, ai, text, original.message_id);
   });
 
-  chat.on("message", (ctx) => ctx.reply("Пока я умею переводить только текст и голосовые сообщения."));
+  chat.on("message", (ctx) => ctx.reply("Я понимаю только текст и голосовые сообщения."));
 
   return bot;
 }

@@ -19,7 +19,9 @@ const old = existsSync(file) ? readFileSync(file, "utf8") : "";
 // Уже заданный секрет сохраняем, чтобы не пришлось заново настраивать webhook.
 const secret = old.match(/^WEBHOOK_SECRET=(\S+)/m)?.[1] ?? randomBytes(32).toString("hex");
 
-writeFileSync(file, `BOT_TOKEN=${token}\nWEBHOOK_SECRET=${secret}\n`);
+// Остальные настройки в файле (например, для заявок бара) остаются.
+const rest = old.split(/\r?\n/).filter((line) => line && !/^(BOT_TOKEN|WEBHOOK_SECRET)=/.test(line));
+writeFileSync(file, [`BOT_TOKEN=${token}`, `WEBHOOK_SECRET=${secret}`, ...rest, ""].join("\n"));
 powershell("Set-Clipboard -Value ' '");
 
 console.log("Готово: токен и секрет webhook записаны в .dev.vars, буфер обмена очищен.");

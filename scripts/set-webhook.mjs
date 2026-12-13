@@ -23,5 +23,20 @@ const response = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/setWebhoo
 });
 
 const result = await response.json();
+
+// Список команд в меню бота.
+const commands = [
+  ["start", "Начать сначала"],
+  ["bar", "Режим «Бар»"],
+  ["translate", "Режим «Переводчик»"],
+  ["book", "Забронировать стол"],
+  ["reset", "Очистить диалог с баром"],
+].map(([command, description]) => ({ command, description }));
+const menu = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/setMyCommands`, {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ commands }),
+});
+if (!(await menu.json()).ok) console.error("Не удалось задать список команд");
 console.log(result.ok ? "Webhook установлен" : `Ошибка: ${result.description}`);
 process.exitCode = result.ok ? 0 : 1;

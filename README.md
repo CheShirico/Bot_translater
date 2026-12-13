@@ -1,6 +1,26 @@
-# Бот-переводчик
+# Бот-переводчик и помощник бара
 
-Telegram-бот на Cloudflare Workers. Переводит сообщения в личном чате.
+Telegram-бот на Cloudflare Workers. В личном чате у него два режима, они переключаются кнопками
+«🌐 Переводчик» и «🍺 Бар».
+
+## Режим «Бар»
+
+Помощник бара The Old Bricks Bar: отвечает про меню, цены, график и адрес, принимает заявки на бронь.
+
+- База знаний — `src/bar/knowledge.md`. После правки нужна новая публикация.
+- График для «открыто ли сейчас» — `HOURS` в `src/bar/schedule.js`.
+- Ответы модели проверяет `src/bar/guard.js`: выдуманные цены, бюджет, утечка правил.
+- Заявка (`/book` или «хочу забронировать») уходит администратору в Telegram (`ADMIN_CHAT_IDS`),
+  в Google Таблицу (`SHEET_WEBHOOK_URL`, `SHEET_SECRET`) и всегда в базу D1. В базе лежат телефоны гостей.
+- Команды: `/bar`, `/translate`, `/book`, `/reset`, `/id` (ID чата для `ADMIN_CHAT_IDS`).
+
+Посмотреть принятые заявки:
+
+```powershell
+npx wrangler d1 execute translaterbot --remote --command "SELECT * FROM bookings ORDER BY id DESC LIMIT 20"
+```
+
+## Режим «Переводчик»
 
 Присылаете текст на русском, английском или казахском и выбираете кнопкой язык перевода:
 английский, казахский или русский.
@@ -48,20 +68,33 @@ Telegram-бот на Cloudflare Workers. Переводит сообщения �
    npm run deploy
    ```
 
-5. Передайте секреты в Cloudflare:
+5. Создайте таблицы в базе D1 (для своего аккаунта сначала `npx wrangler d1 create translaterbot`
+   и впишите полученный `database_id` в `wrangler.jsonc`):
+
+   ```powershell
+   npx wrangler d1 migrations apply translaterbot --remote
+   ```
+
+   Настройки заявок из старого бота бара можно перенести без копирования вручную:
+
+   ```powershell
+   node scripts/import-bar-settings.mjs "../project 33 dz/.env"
+   ```
+
+6. Передайте секреты в Cloudflare:
 
    ```powershell
    npx wrangler secret bulk .dev.vars
    ```
 
-6. Сообщите Telegram адрес из шага 4:
+7. Сообщите Telegram адрес из шага 4:
 
    ```powershell
    npm run set-webhook -- https://translaterbot.ВАШ-ПОДДОМЕН.workers.dev
    ```
 
 После изменений в коде достаточно повторить `npm run deploy`. Если менялся список
-`allowed_updates` в `scripts/set-webhook.mjs`, повторите и шаг 6.
+`allowed_updates` в `scripts/set-webhook.mjs`, повторите и шаг 7.
 
 ## Проверки
 

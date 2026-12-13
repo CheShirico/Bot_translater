@@ -5,6 +5,10 @@ import { createBot } from "./bot";
 type WorkerEnv = Env & {
   BOT_TOKEN: string;
   WEBHOOK_SECRET: string;
+  // Необязательные: куда отправлять заявки на бронь.
+  ADMIN_CHAT_IDS?: string;
+  SHEET_WEBHOOK_URL?: string;
+  SHEET_SECRET?: string;
 };
 
 // Один экземпляр на изолят, чтобы не запрашивать данные о боте на каждое сообщение.
@@ -20,7 +24,11 @@ export default {
       return new Response("Not configured", { status: 500 });
     }
 
-    bot ??= createBot(env.BOT_TOKEN, env.AI);
+    bot ??= createBot(env.BOT_TOKEN, env.AI, env.DB, {
+      adminChatIds: (env.ADMIN_CHAT_IDS ?? "").split(",").map((id) => id.trim()).filter(Boolean),
+      sheetUrl: env.SHEET_WEBHOOK_URL,
+      sheetSecret: env.SHEET_SECRET,
+    });
     const handle = webhookCallback(bot, "cloudflare-mod", {
       secretToken: env.WEBHOOK_SECRET,
       // Модель отвечает дольше 10 секунд по умолчанию; Telegram ждёт ответа до минуты.

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createBot } from "../src/bot";
+import { fakeD1 } from "./d1";
 
 const chat = { id: 1, type: "private", first_name: "User" };
 const from = { id: 1, is_bot: false, first_name: "User" };
@@ -12,7 +13,7 @@ async function handle(
   run = fakeRun(),
   results: Record<string, unknown> = {},
 ) {
-  const bot = createBot("123:test", { run } as unknown as Ai);
+  const bot = createBot("123:test", { run } as unknown as Ai, fakeD1().db);
   bot.botInfo = { id: 123, is_bot: true, first_name: "Test", username: "test_bot" } as typeof bot.botInfo;
 
   const calls: Call[] = [];
@@ -235,7 +236,7 @@ describe("бот", () => {
       { text: "/start", entities: [{ type: "bot_command", offset: 0, length: 6 }] },
       run,
     );
-    expect(reply.payload.text).toContain("Пришлите текст");
+    expect(reply.payload.text).toContain("два режима");
     expect(run).not.toHaveBeenCalled();
   });
 

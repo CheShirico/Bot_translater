@@ -6,6 +6,16 @@
   "ai": {
     "binding": "AI"
   },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "translaterbot",
+      "database_id": "15f75ae8-2cd6-41cb-8d7b-c418bc523095",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // knowledge.md встраивается в Worker как текст: после правки меню нужна новая публикация.
+  "rules": [{ "type": "Text", "globs": ["**/*.md"], "fallthrough": true }],
   "observability": {
     "enabled": true
   }

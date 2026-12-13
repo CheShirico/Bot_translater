@@ -23,6 +23,8 @@ export default {
     bot ??= createBot(env.BOT_TOKEN, env.AI);
     const handle = webhookCallback(bot, "cloudflare-mod", {
       secretToken: env.WEBHOOK_SECRET,
+      // Модель отвечает дольше 10 секунд по умолчанию; Telegram ждёт ответа до минуты.
+      timeoutMilliseconds: 50_000,
     });
     return handle(request);
   },

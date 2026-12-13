@@ -13,8 +13,3 @@ export function detectLang(text: string): Lang | null {
 
   return cyrillic >= latin ? "ru" : "en";
 }
-
-/** Русский переводим на оба языка, остальные два — на русский. */
-export function targetsFor(source: Lang): Lang[] {
-  return source === "ru" ? ["en", "kk"] : ["ru"];
-}

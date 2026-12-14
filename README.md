@@ -17,7 +17,7 @@ Telegram-бот на Cloudflare Workers. В личном чате у него д
 Посмотреть принятые заявки:
 
 ```powershell
-npx wrangler d1 execute translaterbot --remote --command "SELECT * FROM bookings ORDER BY id DESC LIMIT 20"
+npx.cmd wrangler d1 execute translaterbot --remote --command "SELECT * FROM bookings ORDER BY id DESC LIMIT 20"
 ```
 
 ## Режим «Переводчик»
@@ -46,7 +46,7 @@ npx wrangler d1 execute translaterbot --remote --command "SELECT * FROM bookings
 1. Установите зависимости:
 
    ```powershell
-   npm install
+   npm.cmd install
    ```
 
 2. Скопируйте токен в буфер обмена и запустите скрипт. Он создаст `.dev.vars` с токеном и случайным
@@ -59,20 +59,20 @@ npx wrangler d1 execute translaterbot --remote --command "SELECT * FROM bookings
 3. Войдите в Cloudflare:
 
    ```powershell
-   npx wrangler login
+   npx.cmd wrangler login
    ```
 
 4. Опубликуйте Worker. Команда покажет его адрес `https://...workers.dev`:
 
    ```powershell
-   npm run deploy
+   npm.cmd run deploy
    ```
 
-5. Создайте таблицы в базе D1 (для своего аккаунта сначала `npx wrangler d1 create translaterbot`
+5. Создайте таблицы в базе D1 (для своего аккаунта сначала `npx.cmd wrangler d1 create translaterbot`
    и впишите полученный `database_id` в `wrangler.jsonc`):
 
    ```powershell
-   npx wrangler d1 migrations apply translaterbot --remote
+   npx.cmd wrangler d1 migrations apply translaterbot --remote
    ```
 
    Настройки заявок из старого бота бара можно перенести без копирования вручную:
@@ -84,26 +84,26 @@ npx wrangler d1 execute translaterbot --remote --command "SELECT * FROM bookings
 6. Передайте секреты в Cloudflare:
 
    ```powershell
-   npx wrangler secret bulk .dev.vars
+   npx.cmd wrangler secret bulk .dev.vars
    ```
 
 7. Сообщите Telegram адрес из шага 4:
 
    ```powershell
-   npm run set-webhook -- https://translaterbot.ВАШ-ПОДДОМЕН.workers.dev
+   npm.cmd run set-webhook -- https://translaterbot.ВАШ-ПОДДОМЕН.workers.dev
    ```
 
-После изменений в коде достаточно повторить `npm run deploy`. Если менялся список
+После изменений в коде достаточно повторить `npm.cmd run deploy`. Если менялся список
 `allowed_updates` в `scripts/set-webhook.mjs`, повторите и шаг 7.
 
 ## Проверки
 
 ```powershell
-npm test
-npm run typecheck
+npm.cmd test
+npm.cmd run typecheck
 ```
 
-`npm run dev` запускает Worker локально. На Windows для этого нужен свежий
+`npm.cmd run dev` запускает Worker локально. На Windows для этого нужен свежий
 [Microsoft Visual C++ Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 
 ## Ограничения

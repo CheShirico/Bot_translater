@@ -1,4 +1,4 @@
-// Сообщает Telegram адрес Worker'а: npm run set-webhook -- https://<имя>.workers.dev
+// Сообщает Telegram адрес Worker'а: npm.cmd run set-webhook -- https://<имя>.workers.dev
 const { BOT_TOKEN, WEBHOOK_SECRET } = process.env;
 const url = process.argv[2];
 
@@ -7,7 +7,7 @@ if (!BOT_TOKEN || !WEBHOOK_SECRET) {
   process.exit(1);
 }
 if (!url?.startsWith("https://")) {
-  console.error("Укажите адрес Worker'а: npm run set-webhook -- https://<имя>.workers.dev");
+  console.error("Укажите адрес Worker'а: npm.cmd run set-webhook -- https://<имя>.workers.dev");
   process.exit(1);
 }
 

@@ -29,6 +29,7 @@ const commands = [
   ["start", "Начать сначала"],
   ["bar", "Режим «Бар»"],
   ["translate", "Режим «Переводчик»"],
+  ["shop", "Режим «Магазин»: товары и цены"],
   ["book", "Забронировать стол"],
   ["reset", "Очистить диалог с баром"],
 ].map(([command, description]) => ({ command, description }));

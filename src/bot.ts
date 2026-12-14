@@ -1,11 +1,14 @@
 import { Bot, InlineKeyboard, InputFile, type Context } from "grammy";
-import { handleBarText, MODE_BUTTONS, modeKeyboard, type BarDeps } from "./bar/chat";
+import { handleBarText, type BarDeps } from "./bar/chat";
 import { PHONE } from "./bar/prompt.js";
 import type { BarSettings } from "./bar/submit";
 import { generateImage } from "./image";
 import { isDrawRequest } from "./intent";
 import { restoreKazakh } from "./kazakh";
+import { MODE_BUTTONS, modeKeyboard } from "./keyboard";
 import { detectLang, type Lang } from "./lang";
+import { handleShopText, openShop, SHOP_GREETING, type ShopDeps } from "./shop/chat";
+import { SHOP_WORDS } from "./shop/match";
 import { transcribe } from "./speech";
 import { loadChat, updateChat, type Chat } from "./store";
 import { translate } from "./translate";
@@ -19,13 +22,14 @@ const MAX_VOICE_SECONDS = 60;
 const FLAGS: Record<Lang, string> = { ru: "🇷🇺", en: "🇬🇧", kk: "🇰🇿" };
 
 const HELP = [
-  "У меня два режима, они переключаются кнопками внизу.",
+  "У меня три режима, они переключаются кнопками внизу.",
   "🌐 Переводчик: пришлите текст на русском, английском или казахском и выберите кнопкой язык. " +
     "Если написать казахские слова русскими буквами, я исправлю буквы ә ғ қ ң ө ұ ү һ і. " +
     "Чтобы получить картинку, начните с «нарисуй» или нажмите «🎨 Картинка».",
   "🍺 Бар: вопросы о меню, ценах, графике и адресе The Old Bricks Bar. Забронировать стол — /book, " +
     "начать диалог заново — /reset.",
-  "Голосовые сообщения (до минуты) понимаю в обоих режимах.",
+  "🛒 Магазин: цены и ответы о барных аксессуарах из нашего интернет-магазина — /shop.",
+  "Голосовые сообщения (до минуты) понимаю во всех режимах.",
 ].join("\n\n");
 
 const BAR_GREETING =
@@ -117,20 +121,51 @@ export function createBot(
   ai: Ai,
   db: D1Database,
   settings: BarSettings = { adminChatIds: [] },
+  shop?: Fetcher,
 ): Bot {
   const bot = new Bot(token);
   const chat = bot.chatType("private");
   const bar: BarDeps = { ai, db, settings };
+  const store: ShopDeps | null = shop ? { ai, db, shop } : null;
+
+  /** Отвечает, если чат в режиме бара или магазина. false — это переводчик. */
+  async function converse(ctx: Context, state: Chat | null, text: string): Promise<boolean> {
+    if (state?.mode === "shop" && store) {
+      await handleShopText(ctx, store, state, text);
+      return true;
+    }
+    if (state?.mode !== "bar") return false;
+
+    // Вопрос об аксессуаре в режиме бара: в меню их нет, отвечает магазин.
+    if (store && !state.booking && SHOP_WORDS.test(text)) await handleShopText(ctx, store, state, text);
+    else await handleBarText(ctx, bar, state, text);
+    return true;
+  }
+
+  /** Переключает режим; разговор с баром и с магазином не смешиваются. */
+  async function switchTo(ctx: Context, mode: "bar" | "shop", greeting: string): Promise<void> {
+    const state = await chatState(db, ctx.chat!.id);
+    const patch: Partial<Chat> = state?.mode === mode ? { mode } : { mode, history: [] };
+    if (mode === "shop") patch.booking = null;
+    await saveAndReply(ctx, db, patch, greeting);
+  }
 
   // Работает и в группах: так узнают ID чата администратора для заявок.
   bot.command("id", (ctx) => ctx.reply(`ID этого чата: ${ctx.chat.id}`));
 
-  chat.command(["start", "help"], (ctx) => saveAndReply(ctx, db, { booking: null }, HELP));
+  chat.command("help", (ctx) => saveAndReply(ctx, db, { booking: null }, HELP));
+  chat.command("start", async (ctx) => {
+    // Сайт открывает бота ссылкой ?start=shop или ?start=<id товара>.
+    if (store && ctx.match) await openShop(ctx, store, ctx.match);
+    else await saveAndReply(ctx, db, { booking: null }, HELP);
+  });
   chat.command("reset", (ctx) =>
     saveAndReply(ctx, db, { history: [], booking: null }, "Контекст очищен."),
   );
-  chat.command("bar", (ctx) => saveAndReply(ctx, db, { mode: "bar" }, BAR_GREETING));
-  chat.hears(MODE_BUTTONS.bar, (ctx) => saveAndReply(ctx, db, { mode: "bar" }, BAR_GREETING));
+  chat.command("bar", (ctx) => switchTo(ctx, "bar", BAR_GREETING));
+  chat.hears(MODE_BUTTONS.bar, (ctx) => switchTo(ctx, "bar", BAR_GREETING));
+  chat.command("shop", (ctx) => switchTo(ctx, "shop", SHOP_GREETING));
+  chat.hears(MODE_BUTTONS.shop, (ctx) => switchTo(ctx, "shop", SHOP_GREETING));
 
   const toTranslator = (ctx: Context) =>
     saveAndReply(ctx, db, { mode: "translate", booking: null }, TRANSLATOR_GREETING);
@@ -159,10 +194,7 @@ export function createBot(
 
     // Проверка режима идёт первой: для брони нужны и ответы из одних цифр.
     const state = await chatState(db, ctx.chat.id);
-    if (state?.mode === "bar") {
-      await handleBarText(ctx, bar, state, text);
-      return;
-    }
+    if (await converse(ctx, state, text)) return;
 
     const source = detectLang(text);
     if (!source) {
@@ -221,10 +253,7 @@ export function createBot(
       reply_parameters: { message_id: ctx.message.message_id },
     });
     const state = await chatState(db, ctx.chat.id);
-    if (state?.mode === "bar") {
-      await handleBarText(ctx, bar, state, text);
-      return;
-    }
+    if (await converse(ctx, state, text)) return;
     if (isDrawRequest(text)) {
       await draw(ctx, ai, text, sent.message_id);
       return;

@@ -28,7 +28,7 @@ export default {
       adminChatIds: (env.ADMIN_CHAT_IDS ?? "").split(",").map((id) => id.trim()).filter(Boolean),
       sheetUrl: env.SHEET_WEBHOOK_URL,
       sheetSecret: env.SHEET_SECRET,
-    });
+    }, env.SHOP);
     const handle = webhookCallback(bot, "cloudflare-mod", {
       secretToken: env.WEBHOOK_SECRET,
       // Модель отвечает дольше 10 секунд по умолчанию; Telegram ждёт ответа до минуты.

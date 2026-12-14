@@ -236,7 +236,7 @@ describe("бот", () => {
       { text: "/start", entities: [{ type: "bot_command", offset: 0, length: 6 }] },
       run,
     );
-    expect(reply.payload.text).toContain("два режима");
+    expect(reply.payload.text).toContain("три режима");
     expect(run).not.toHaveBeenCalled();
   });
 

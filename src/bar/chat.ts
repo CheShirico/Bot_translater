@@ -1,5 +1,6 @@
 // Режим «Бар»: ответы гостям и заявки на бронь. Перенесено из бота The Old Bricks Bar.
-import { Keyboard, type Context } from "grammy";
+import type { Context } from "grammy";
+import { modeKeyboard } from "../keyboard";
 import { takeBooking, updateChat, type Chat, type Message } from "../store";
 import { MODEL } from "../translate";
 import { BOOKING_INTENT_RE } from "./booking.js";
@@ -15,15 +16,6 @@ const BOOKING_TTL_MS = 30 * 60 * 1000; // незавершённая заявк�
 
 // Индекс цен строится один раз при запуске Worker'а: во время запроса это не уложилось бы в лимит CPU.
 getPriceIndex(knowledge);
-
-export const MODE_BUTTONS = { bar: "🍺 Бар", translate: "🌐 Переводчик" } as const;
-
-/** Кнопки режимов внизу чата. */
-export const modeKeyboard = new Keyboard()
-  .text(MODE_BUTTONS.bar)
-  .text(MODE_BUTTONS.translate)
-  .resized()
-  .persistent();
 
 export type BarDeps = { ai: Ai; db: D1Database; settings: BarSettings };
 

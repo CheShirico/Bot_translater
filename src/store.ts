@@ -1,6 +1,6 @@
 // Всё, что бот помнит между сообщениями: Workers не хранит состояние в памяти, поэтому оно лежит в D1.
 
-export type Mode = "translate" | "bar";
+export type Mode = "translate" | "bar" | "shop";
 export type Message = { role: "user" | "assistant"; content: string };
 
 export type Chat = {

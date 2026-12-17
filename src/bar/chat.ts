@@ -2,7 +2,7 @@
 import type { Context } from "grammy";
 import { modeKeyboard } from "../keyboard";
 import { takeBooking, updateChat, type Chat, type Message } from "../store";
-import { MODEL } from "../translate";
+import { MODEL } from "../model";
 import { BOOKING_INTENT_RE } from "./booking.js";
 import { intakeTurn, startIntake } from "./bookingIntake.js";
 import { getPriceIndex, respondWithGuard } from "./guard.js";

@@ -17,8 +17,7 @@ const response = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/setWebhoo
   body: JSON.stringify({
     url,
     secret_token: WEBHOOK_SECRET,
-    // callback_query — нажатия на кнопки под сообщениями.
-    allowed_updates: ["message", "callback_query"],
+    allowed_updates: ["message"],
   }),
 });
 
@@ -28,7 +27,6 @@ const result = await response.json();
 const commands = [
   ["start", "Начать сначала"],
   ["bar", "Режим «Бар»"],
-  ["translate", "Режим «Переводчик»"],
   ["shop", "Режим «Магазин»: товары и цены"],
   ["book", "Забронировать стол"],
   ["reset", "Очистить диалог с баром"],

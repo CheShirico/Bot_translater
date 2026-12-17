@@ -1,6 +1,6 @@
 // Всё, что бот помнит между сообщениями: Workers не хранит состояние в памяти, поэтому оно лежит в D1.
 
-export type Mode = "translate" | "bar" | "shop";
+export type Mode = "bar" | "shop";
 export type Message = { role: "user" | "assistant"; content: string };
 
 export type Chat = {
@@ -29,17 +29,18 @@ const COLUMNS: Record<keyof Chat, string> = {
   bookingAt: "booking_at",
 };
 
-const emptyChat = (): Chat => ({ mode: "translate", history: [], booking: null, bookingAt: 0 });
+const emptyChat = (): Chat => ({ mode: "bar", history: [], booking: null, bookingAt: 0 });
 
 export async function loadChat(db: D1Database, chatId: number): Promise<Chat> {
   const row = await db
     .prepare("SELECT mode, history, booking, booking_at FROM chats WHERE chat_id = ?")
     .bind(chatId)
-    .first<{ mode: Mode; history: string; booking: string | null; booking_at: number }>();
+    .first<{ mode: string; history: string; booking: string | null; booking_at: number }>();
   if (!row) return emptyChat();
 
   return {
-    mode: row.mode,
+    // в базе остались чаты со снятым режимом «translate»: для них это бар
+    mode: row.mode === "shop" ? "shop" : "bar",
     history: JSON.parse(row.history),
     booking: row.booking ? JSON.parse(row.booking) : null,
     bookingAt: row.booking_at,

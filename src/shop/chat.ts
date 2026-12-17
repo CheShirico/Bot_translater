@@ -4,7 +4,7 @@ import { autoFix, extractAmounts } from "../bar/guard.js";
 import { PHONE } from "../bar/prompt.js";
 import { modeKeyboard } from "../keyboard";
 import { updateChat, type Chat, type Message } from "../store";
-import { MODEL } from "../translate";
+import { MODEL } from "../model";
 import { formatPrice, loadProducts, SHOP_URL, type Product } from "./catalog";
 import { findProducts, WANTS_CATALOG } from "./match";
 

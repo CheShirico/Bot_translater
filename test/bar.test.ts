@@ -81,15 +81,12 @@ describe("режим бара", () => {
     expect(answer!.text).toContain("уточнить у администратора");
   });
 
-  it("возвращается в переводчик и забывает незавершённую заявку", async () => {
-    const { say, run, store } = setup();
+  it("переходит в магазин и забывает незавершённую заявку", async () => {
+    const { say, store } = setup();
     await say("/book");
-    await say("🌐 Переводчик");
+    await say("🛒 Магазин");
 
-    expect(store.rows("chats")[0]).toMatchObject({ mode: "translate", booking: null });
-    const [reply] = await say("Hello");
-    expect(reply!.text).toBe("Перевести или нарисовать?");
-    expect(run).not.toHaveBeenCalled();
+    expect(store.rows("chats")[0]).toMatchObject({ mode: "shop", booking: null });
   });
 
   it("проводит заявку до администратора и таблицы, не создавая дубль", async () => {

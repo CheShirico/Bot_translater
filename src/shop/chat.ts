@@ -12,6 +12,10 @@ export type ShopDeps = { ai: Ai; db: D1Database; shop: Fetcher };
 
 const MAX_HISTORY = 12;
 const MAX_QUANTITY = 10; // до такого количества проверяем суммы в ответе модели
+const CONSULTANT_TIMEOUT_MS = 15_000;
+// Пределы консультанта сайта: вопрос до 500 символов, реплика истории до 2000.
+const MAX_QUESTION_LENGTH = 500;
+const MAX_TURN_LENGTH = 2000;
 const CATALOG_URL = `${SHOP_URL}/#catalog`;
 
 export const SHOP_GREETING =
@@ -87,6 +91,35 @@ async function modelAnswer(ai: Ai, products: Product[], history: Message[]): Pro
   return answer && pricesAreReal(answer, products) ? answer : null;
 }
 
+/**
+ * Ответ консультанта сайта: он сам ищет по каталогу (function calling), как на сайте.
+ * null — консультант недоступен, ответил не по правилам или вопрос ему не подходит: тогда отвечает запасной путь.
+ */
+async function consultantAnswer(shop: Fetcher, products: Product[], chatId: number, history: Message[]): Promise<string | null> {
+  const question = history.at(-1)?.content ?? "";
+  if (!question || question.length > MAX_QUESTION_LENGTH) return null;
+
+  const response = await shop.fetch(`${SHOP_URL}/api/consultant`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    // chatId нужен сайту, чтобы считать вопросы каждого покупателя отдельно
+    body: JSON.stringify({
+      question,
+      history: history.slice(0, -1).map(({ role, content }) => ({ role, content: content.slice(0, MAX_TURN_LENGTH) })),
+      user: String(chatId),
+    }),
+    signal: AbortSignal.timeout(CONSULTANT_TIMEOUT_MS),
+  });
+  if (!response.ok) throw new Error(`Консультант сайта ответил ${response.status}`);
+
+  const data = (await response.json()) as { answer?: unknown; calls?: unknown };
+  if (typeof data.answer !== "string") throw new Error("Консультант сайта вернул ответ в неизвестном формате");
+  console.log("Консультант сайта", JSON.stringify(data.calls));
+
+  const answer = autoFix(data.answer.trim());
+  return answer && pricesAreReal(answer, products) ? answer : null;
+}
+
 function reply(ctx: Context, text: string) {
   return ctx.reply(text.slice(0, 4096), {
     reply_markup: siteButton,
@@ -110,9 +143,17 @@ export async function handleShopText(ctx: Context, deps: ShopDeps, chat: Chat, t
     if (!answer) {
       await ctx.replyWithChatAction("typing");
       try {
-        answer = await modelAnswer(deps.ai, products, history);
+        answer = await consultantAnswer(deps.shop, products, ctx.chat!.id, history);
       } catch (error) {
-        console.error("Модель не ответила", error);
+        console.error("Консультант сайта не ответил", error);
+      }
+      // Запасной путь: свой разговор с моделью по списку товаров.
+      if (!answer) {
+        try {
+          answer = await modelAnswer(deps.ai, products, history);
+        } catch (error) {
+          console.error("Модель не ответила", error);
+        }
       }
     }
     if (!answer) {

@@ -25,10 +25,15 @@ const products = [
 
 const names = (text: string) => findProducts(text, products).products.map((p) => p.id);
 
-function setup(answers: string[] = [], siteDown = false) {
+/** consultant — подменный ответ /api/consultant сайта; без него консультант отвечает ошибкой, как будто его нет. */
+function setup(answers: string[] = [], siteDown = false, consultant?: (body: any) => Response) {
   const run = vi.fn(async () => ({ choices: [{ message: { content: answers.shift() ?? "Ответ" } }] }));
   const shop = {
-    fetch: vi.fn(async () => (siteDown ? new Response("", { status: 503 }) : Response.json({ products }))),
+    fetch: vi.fn(async (url: string, init?: RequestInit) => {
+      if (siteDown) return new Response("", { status: 503 });
+      if (url.endsWith("/api/consultant")) return consultant ? consultant(JSON.parse(String(init?.body))) : new Response("", { status: 404 });
+      return Response.json({ products });
+    }),
   };
   const store = fakeD1();
   const bot = createBot("123:test", { run } as unknown as Ai, store.db, { adminChatIds: [] }, shop as unknown as Fetcher);
@@ -133,5 +138,60 @@ describe("режим магазина", () => {
 
     const [answer] = await say("цена джиггера");
     expect(answer).toContain("+7 705 168 79 69");
+  });
+
+  describe("консультант сайта", () => {
+    const answer = (text: string) => () => Response.json({ answer: text, calls: [{ name: "find_products", args: {}, count: 2 }] });
+
+    it("на сложный вопрос отвечает консультант сайта, а не своя модель", async () => {
+      const consultant = vi.fn(answer("Для подарка подойдёт Барная ложка, 40 см за 2 400 ₸."));
+      const { say, run } = setup([], false, consultant);
+      await say("/shop");
+
+      const [reply] = await say("что подарить бармену до 3000 тенге?");
+      expect(reply).toContain("2 400 ₸");
+      expect(run).not.toHaveBeenCalled();
+      expect(consultant).toHaveBeenCalledWith({ question: "что подарить бармену до 3000 тенге?", history: [], user: "7" });
+    });
+
+    it("передаёт консультанту прошлые реплики разговора", async () => {
+      const consultant = vi.fn(answer("Ещё есть Джиггер 30/60 мл за 3 200 ₸."));
+      const { say } = setup([], false, consultant);
+      await say("/start cobbler-shaker");
+
+      await say("а что к нему подойдёт для начала?");
+      const [{ history }] = consultant.mock.calls[0]! as unknown as [{ history: { role: string; content: string }[] }];
+      expect(history).toHaveLength(1);
+      expect(history[0]).toMatchObject({ role: "assistant" });
+      expect(history[0]!.content).toContain("Коблер");
+    });
+
+    it("если консультант не ответил, отвечает своя модель", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const { say, run } = setup(["Подойдёт Джиггер 30/60 мл за 3 200 ₸."], false, () => new Response("", { status: 429 }));
+      await say("/shop");
+
+      const [reply] = await say("что подарить бармену?");
+      expect(reply).toContain("3 200 ₸");
+      expect(run).toHaveBeenCalledOnce();
+    });
+
+    it("не показывает выдуманную цену консультанта", async () => {
+      const { say } = setup(["Подойдёт Джиггер 30/60 мл за 3 200 ₸."], false, answer("Отдам за 999 ₸."));
+      await say("/shop");
+
+      const [reply] = await say("что подарить бармену?");
+      expect(reply).not.toContain("999");
+      expect(reply).toContain("3 200 ₸");
+    });
+
+    it("слишком длинный вопрос консультанту не отправляет", async () => {
+      const consultant = vi.fn(answer("Ответ консультанта"));
+      const { say } = setup(["Ответ своей модели за 3 200 ₸."], false, consultant);
+      await say("/shop");
+
+      await say("что подарить бармену? " + "очень ".repeat(100));
+      expect(consultant).not.toHaveBeenCalled();
+    });
   });
 });

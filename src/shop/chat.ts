@@ -12,7 +12,8 @@ export type ShopDeps = { ai: Ai; db: D1Database; shop: Fetcher };
 
 const MAX_HISTORY = 12;
 const MAX_QUANTITY = 10; // до такого количества проверяем суммы в ответе модели
-const CONSULTANT_TIMEOUT_MS = 15_000;
+// Чуть дольше, чем сайт сам ждёт модель (20 с): иначе бот обрывает запрос раньше, чем придёт ответ.
+const CONSULTANT_TIMEOUT_MS = 22_000;
 // Пределы консультанта сайта: вопрос до 500 символов, реплика истории до 2000.
 const MAX_QUESTION_LENGTH = 500;
 const MAX_TURN_LENGTH = 2000;

@@ -118,7 +118,9 @@ async function consultantAnswer(shop: Fetcher, products: Product[], chatId: numb
   console.log("Консультант сайта", JSON.stringify(data.calls));
 
   const answer = autoFix(data.answer.trim());
-  return answer && pricesAreReal(answer, products) ? answer : null;
+  // Сумму заказа консультант берёт из базы сайта: заказ может быть из любого числа товаров, по каталогу её не проверить.
+  const readsOrder = Array.isArray(data.calls) && data.calls.some((call) => (call as { name?: unknown } | null)?.name === "get_order_status");
+  return answer && (readsOrder || pricesAreReal(answer, products)) ? answer : null;
 }
 
 function reply(ctx: Context, text: string) {

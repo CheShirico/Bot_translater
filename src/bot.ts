@@ -4,7 +4,7 @@ import { PHONE } from "./bar/prompt.js";
 import type { BarSettings } from "./bar/submit";
 import { MODE_BUTTONS, modeKeyboard } from "./keyboard";
 import { handleShopText, openShop, SHOP_GREETING, type ShopDeps } from "./shop/chat";
-import { SHOP_WORDS } from "./shop/match";
+import { ORDER_WORDS, SHOP_WORDS } from "./shop/match";
 import { transcribe } from "./speech";
 import { loadChat, updateChat, type Chat } from "./store";
 
@@ -80,8 +80,11 @@ export function createBot(
       await ctx.reply(`Что-то пошло не так. Попробуйте ещё раз чуть позже или позвоните нам: ${PHONE}.`);
       return;
     }
-    // Вопрос об аксессуаре в режиме бара: в меню их нет, отвечает магазин.
-    const asksShop = state.mode === "shop" || (!state.booking && SHOP_WORDS.test(text));
+    // Вопрос об аксессуаре или о статусе заказа в режиме бара: в меню их нет, отвечает магазин.
+    // Если консультант только что просил номер заказа, сообщение с цифрами — ответ ему.
+    const last = state.history.at(-1);
+    const answersOrderQuestion = last?.role === "assistant" && ORDER_WORDS.test(last.content) && /\d/.test(text);
+    const asksShop = state.mode === "shop" || (!state.booking && (SHOP_WORDS.test(text) || ORDER_WORDS.test(text) || answersOrderQuestion));
     if (store && asksShop) await handleShopText(ctx, store, state, text);
     else await handleBarText(ctx, bar, state, text);
   }

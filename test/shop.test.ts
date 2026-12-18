@@ -185,6 +185,63 @@ describe("режим магазина", () => {
       expect(reply).toContain("3 200 ₸");
     });
 
+    describe("статус заказа", () => {
+      const statusCalls = [{ name: "get_order_status", args: {}, result: "Собран, ждёт выдачи или отправки" }];
+      const withCalls = (text: string, calls: unknown[]) => () => Response.json({ answer: text, calls });
+
+      it("сумму заказа из трёх разных товаров не отбрасывает: её берёт сайт из базы", async () => {
+        const consultant = vi.fn(withCalls("Заказ №13: собран, ждёт выдачи. Сумма заказа 10 100 ₸.", statusCalls));
+        const { say, run } = setup(["Ответ своей модели"], false, consultant);
+        await say("/shop");
+
+        const [reply] = await say("Статус заказа 13, телефон 8 000 000 00 01");
+        expect(reply).toContain("10 100 ₸");
+        expect(run).not.toHaveBeenCalled();
+      });
+
+      it("такую же сумму без get_order_status по-прежнему проверяет", async () => {
+        const consultant = vi.fn(withCalls("Всё это обойдётся в 10 100 ₸.", [{ name: "find_products", args: {}, count: 3 }]));
+        const { say, run } = setup(["Подойдёт Джиггер 30/60 мл за 3 200 ₸."], false, consultant);
+        await say("/shop");
+
+        const [reply] = await say("что подарить бармену?");
+        expect(reply).not.toContain("10 100");
+        expect(run).toHaveBeenCalledOnce();
+      });
+
+      it("в режиме бара вопрос о статусе заказа идёт консультанту сайта", async () => {
+        const consultant = vi.fn(withCalls("Ваш заказ №1: принят, ждёт подтверждения по телефону.", statusCalls));
+        const { say, run } = setup(["Ответ бара"], false, consultant);
+
+        const [reply] = await say("Какой статус у заказа 1? Мой телефон 8 000 000 00 01");
+        expect(reply).toContain("принят");
+        expect(run).not.toHaveBeenCalled();
+        expect(consultant).toHaveBeenCalledWith(expect.objectContaining({ question: "Какой статус у заказа 1? Мой телефон 8 000 000 00 01", user: "7" }));
+      });
+
+      it("в режиме бара ответ на просьбу назвать номер заказа тоже идёт консультанту", async () => {
+        const consultant = vi
+          .fn()
+          .mockReturnValueOnce(Response.json({ answer: "Чтобы проверить статус вашего заказа, напишите его номер и телефон.", calls: [] }))
+          .mockReturnValueOnce(Response.json({ answer: "Ваш заказ №1: принят, ждёт подтверждения по телефону.", calls: statusCalls }));
+        const { say, run } = setup(["Ответ бара"], false, consultant);
+
+        await say("Где мой заказ? Статус заказа подскажете?");
+        const [reply] = await say("1, 8 000 000 00 01");
+        expect(reply).toContain("принят");
+        expect(consultant).toHaveBeenCalledTimes(2);
+        expect(run).not.toHaveBeenCalled();
+      });
+
+      it("просьба заказать столик остаётся у бара", async () => {
+        const consultant = vi.fn(withCalls("Ответ консультанта", []));
+        const { say } = setup(["Ответ бара"], false, consultant);
+
+        await say("Хочу заказать столик на 5 человек в пятницу");
+        expect(consultant).not.toHaveBeenCalled();
+      });
+    });
+
     it("слишком длинный вопрос консультанту не отправляет", async () => {
       const consultant = vi.fn(answer("Ответ консультанта"));
       const { say } = setup(["Ответ своей модели за 3 200 ₸."], false, consultant);
